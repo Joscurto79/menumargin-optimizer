@@ -1,3 +1,9 @@
+import csv
+import io
+from flask import Blueprint, Response, jsonify, request
+from app.models import DishEvaluation, db
+from app.optimizer import evaluate_dish
+
 from typing import Any
 from flask import Blueprint, jsonify, request
 from app.models import DishEvaluation, db
@@ -146,3 +152,32 @@ def get_dish_history(dish_id: str):
     if not rows:
         return jsonify({"error": f"No evaluations found for dish_id '{dish_id}'."}), 404
     return jsonify([row.to_dict() for row in rows]), 200
+
+@bp.route("/export/evaluations.csv", methods=["GET"])
+def export_evaluations_csv():
+    """Exports all stored dish evaluations as a flat CSV for Tableau or Python."""
+    rows = DishEvaluation.query.order_by(DishEvaluation.evaluated_at.desc()).all()
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    headers = [
+        "evaluation_id", "dish_id", "dish_name", "dish_price_ttc", "vat_rate",
+        "dish_cost", "spoilage_rate", "wholesale_change_pct", "target_food_cost_pct",
+        "net_price_ht", "effective_cost", "food_cost_pct", "contribution_margin",
+        "classification", "projected_effective_cost", "projected_food_cost_pct",
+        "projected_contribution_margin", "projected_classification",
+        "recommended_net_price_ht", "recommended_price_ttc",
+        "projected_recommended_net_price_ht", "projected_recommended_price_ttc",
+        "evaluated_at",
+    ]
+    writer.writerow(headers)
+
+    for row in rows:
+        data = row.to_dict()
+        writer.writerow([data[h] for h in headers])
+
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": "attachment; filename=dish_evaluations.csv"},
+    )
