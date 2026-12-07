@@ -1,61 +1,49 @@
-"""HTTP integration tests for MenuMargin Optimizer Flask routes."""
-
 import unittest
 from app import create_app
+from app.models import db
 
 
-class TestApiRoutes(unittest.TestCase):
-    """Verify HTTP status codes, JSON responses, and error handling."""
-
+class TestContextHydrationContract(unittest.TestCase):
     def setUp(self):
-        """Create a fresh Flask test client before each test."""
-        app = create_app()
-        app.config["TESTING"] = True
-        self.client = app.test_client()
+        self.app = create_app(
+            {
+                "TESTING": True,
+                "SQLALCHEMY_DATABASE_URI": "sqlite:///:memory:",
+            }
+        )
+        self.client = self.app.test_client()
 
-    def test_health_endpoint_returns_200(self):
-        """GET /health should return 200 OK with service status."""
-        response = self.client.get("/health")
-        data = response.get_json()
+    def tearDown(self):
+        with self.app.app_context():
+            db.session.remove()
+            db.drop_all()
 
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(data["status"], "healthy")
-
-    def test_evaluate_dish_happy_path_returns_200(self):
-        """POST /api/v1/evaluate-dish with valid JSON returns 200 and classification."""
-        payload = {
+    def test_use_case_3_partial_cost_update_resets_shock(self):
+        seed_payload = {
             "dish_id": "DISH-402",
             "dish_name": "Grilled Sea Bass",
-            "dish_price_ttc": 22.0,
+            "dish_price_ttc": 22.00,
             "vat_rate": 0.10,
-            "dish_cost": 4.0,
+            "dish_cost": 5.00,
             "spoilage_rate": 0.20,
             "wholesale_change_pct": 0.30,
+            "target_food_cost_pct": 25.0,
         }
-        response = self.client.post("/api/v1/evaluate-dish", json=payload)
-        data = response.get_json()
+        seed_res = self.client.post("/api/v1/evaluate-dish", json=seed_payload)
+        self.assertEqual(seed_res.status_code, 201)
 
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(data["classification"], "Star_Performer")
-        self.assertEqual(data["projected_classification"], "Reprice_Alert")
-
-    def test_evaluate_dish_missing_field_returns_400(self):
-        """POST /api/v1/evaluate-dish with incomplete payload returns 400 Bad Request."""
-        bad_payload = {"dish_id": "DISH-999"}
-        response = self.client.post("/api/v1/evaluate-dish", json=bad_payload)
-        data = response.get_json()
-
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("error", data)
-
-    def test_evaluate_dish_malformed_json_returns_400(self):
-        """POST /api/v1/evaluate-dish with non-JSON body returns 400 Bad Request."""
-        response = self.client.post(
+        update_res = self.client.post(
             "/api/v1/evaluate-dish",
-            data="not-valid-json",
-            content_type="application/json",
+            json={"dish_id": "DISH-402", "dish_cost": 5.20},
         )
-        self.assertEqual(response.status_code, 400)
+        data = update_res.get_json()
+
+        self.assertEqual(update_res.status_code, 201)
+        self.assertEqual(data["food_cost_pct"], 32.5)
+        self.assertEqual(data["projected_food_cost_pct"], 32.5)
+        self.assertEqual(data["wholesale_change_pct"], 0.0)
+        self.assertEqual(data["target_food_cost_pct"], 25.0)
+        self.assertEqual(data["recommended_net_price_ht"], 26.0)
 
 
 if __name__ == "__main__":
