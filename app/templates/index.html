@@ -59,6 +59,45 @@
     const form = document.getElementById("simForm");
     const errorMsg = document.getElementById("errorMsg");
 
+    const DEFAULT_PLACEHOLDERS = {
+      dish_id: "e.g. DISH-402",
+      dish_name: "e.g. Grilled Sea Bass",
+      dish_price_ttc: "e.g. 24.20",
+      vat_rate: "e.g. 0.10",
+      dish_cost: "e.g. 4.80",
+      spoilage_rate: "e.g. 0.20",
+      wholesale_change_pct: "e.g. 0.30",
+      target_food_cost_pct: "e.g. 25.0",
+    };
+
+    function syncFormPlaceholders(latest) {
+      const fields = [
+        "dish_name", "dish_price_ttc", "vat_rate", "dish_cost",
+        "spoilage_rate", "wholesale_change_pct", "target_food_cost_pct"
+      ];
+      fields.forEach((name) => {
+        const input = form.elements[name];
+        input.value = "";
+        const val = latest[name];
+        input.placeholder = val !== null && val !== undefined
+          ? `Stored: ${val}`
+          : DEFAULT_PLACEHOLDERS[name];
+      });
+    }
+
+    function clearForm() {
+      form.reset();
+      errorMsg.textContent = "";
+      Object.entries(DEFAULT_PLACEHOLDERS).forEach(([name, text]) => {
+        form.elements[name].placeholder = text;
+      });
+      const resultsBox = document.getElementById("results");
+      resultsBox.style.display = "none";
+      resultsBox.innerHTML = "";
+      document.getElementById("historyContainer").innerHTML = "";
+      form.elements["dish_id"].focus();
+    }
+
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       errorMsg.textContent = "";
@@ -80,6 +119,7 @@
         return;
       }
       renderCards(data);
+      syncFormPlaceholders(data);
       loadHistory();
     });
 
@@ -114,6 +154,9 @@
       const res = await fetch(`/api/v1/dishes/${encodeURIComponent(dishId)}/history`);
       if (!res.ok) return;
       const rows = await res.json();
+      if (rows.length > 0) {
+        syncFormPlaceholders(rows[0]);
+      }
       const rowsHtml = rows.map(r => `
         <tr>
           <td>#${r.evaluation_id}</td>
